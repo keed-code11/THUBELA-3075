@@ -2,8 +2,10 @@ import { createClient } from "@supabase/supabase-js";
 import { ORPCError } from "@orpc/server";
 
 export function serverSupabase() {
-  const url = process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
+  const { VITE_SUPABASE_URL: url, SUPABASE_SECRET_KEY: key } = process.env as Record<
+    string,
+    string | undefined
+  >;
   if (!url || !key) return null;
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }

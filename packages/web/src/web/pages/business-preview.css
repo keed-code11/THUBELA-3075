@@ -380,6 +380,45 @@
 .bp-customer .bp-primary {
   margin: 10px 0;
 }
+.bp-auth-options {
+  margin-bottom: 22px;
+}
+.bp-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 4px;
+  color: #c7c2b5;
+  font-size: 12px;
+}
+.bp-auth-divider::before,
+.bp-auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid #464033;
+}
+.bp-email-form .bp-notice {
+  display: block;
+  margin: 8px 0;
+}
+.bp-email-form small {
+  display: block;
+  margin-top: 6px;
+}
+.bp-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.bp-auth-actions button {
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  color: #d5bd88;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 .bp-customer > p {
   color: #aaa69b;
   margin-bottom: 28px;

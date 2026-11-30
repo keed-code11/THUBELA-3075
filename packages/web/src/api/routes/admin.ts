@@ -9,6 +9,7 @@ export const admin = {
     .input(
       z
         .object({
+          confirm: z.literal(true),
           id: z.number().int().positive(),
           name: z.string().trim().min(1).max(140),
           priceCents: z.number().int().min(1).max(100_000_000),
@@ -30,7 +31,7 @@ export const admin = {
     )
     .handler(async ({ input, context: { db, user } }) => {
       if (!products.some((product) => product.id === input.id)) throw new ORPCError("NOT_FOUND");
-      const { error } = await db.rpc("store_update_product", {
+      const { error } = await db.rpc("store_confirm_product", {
         p_product_id: input.id,
         p_name: input.name,
         p_price_cents: input.priceCents,

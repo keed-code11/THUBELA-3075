@@ -34,6 +34,8 @@ export const products = designs.map(([name, category, color, price], index) => (
   color,
   price,
   stock: 5,
+  saved: false,
+  confirmed: false,
   sizes: category === "Accessories" ? ["One size"] : ["XS", "S", "M", "L", "XL"],
   sizeStock: category === "Accessories" ? { "One size": 5 } : { XS: 1, S: 1, M: 1, L: 1, XL: 1 },
   images: [`/images/product-${index + 1}-0.png`, `/images/product-${index + 1}-1.png`],
@@ -45,8 +47,8 @@ export const catalogue = {
     if (!db) return products;
     const { data, error } = await db
       .from("store_catalogue_overrides")
-      .select("product_id,name,price_cents,variants");
-    if (error?.code === "PGRST205") return products; // Staging setup is incomplete: show the sample catalogue.
+      .select("product_id,name,price_cents,variants,checkout_confirmed");
+    if (error?.code === "PGRST205" || error?.code === "42703") return products; // Staging setup is incomplete: show the sample catalogue.
     if (error)
       throw new ORPCError("SERVICE_UNAVAILABLE", {
         message: "The catalogue is temporarily unavailable.",
@@ -57,6 +59,8 @@ export const catalogue = {
       const variants = row.variants as { size: string; stock: number }[];
       return {
         ...p,
+        saved: true,
+        confirmed: row.checkout_confirmed === true,
         name: row.name as string,
         price: Number(row.price_cents) / 100,
         sizes: variants.map((v) => v.size),

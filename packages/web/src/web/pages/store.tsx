@@ -4,32 +4,22 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   ArrowUpRight,
-  ShoppingBag,
   Search,
   Menu,
   X,
   Plus,
-  Minus,
-  Check,
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
   Package,
   ShieldCheck,
   Truck,
-  Trash2,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { checkoutConfig } from "../queries/orders";
 import { useCatalogue } from "../queries/catalogue";
 import type { AppRouterClient } from "../../api";
 type Product = Awaited<ReturnType<AppRouterClient["catalogue"]["list"]>>[number];
-type CartItem = { id: number; size: string; quantity: number };
-const money = (n: number) =>
-  new Intl.NumberFormat("en-ZA", {
-    style: "currency",
-    currency: "ZAR",
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 0,
-  }).format(n);
 const categories = ["All pieces", "Hoodies", "T-shirts", "Polos", "Bottoms", "Accessories"];
 const colorHex: Record<string, string> = {
   Onyx: "#151515",
@@ -38,89 +28,34 @@ const colorHex: Record<string, string> = {
   Midnight: "#18213c",
   White: "#f0f0e8",
 };
-function readSaved<T>(key: string, fallback: T): T {
-  try {
-    return JSON.parse(localStorage.getItem(key) || "null") ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
 export default function Store() {
   const [path, navigate] = useLocation();
   const { data: products = [], isLoading, isError, refetch } = useCatalogue();
-  const [cart, setCart] = useState<CartItem[]>(() => readSaved("re-cart", []));
-  const [orders, setOrders] = useState<{ number: string; total: number }[]>(() =>
-    readSaved("re-orders", []),
-  );
-  const [bag, setBag] = useState(false);
   const [menu, setMenu] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
   const [category, setCategory] = useState("All pieces");
   const [color, setColor] = useState("All colours");
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sort, setSort] = useState("Featured");
-  const [toast, setToast] = useState("");
-  const [confirmation, setConfirmation] = useState<{ number: string; total: number } | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const reduce = useReducedMotion();
-  const count = cart.reduce((n, c) => n + c.quantity, 0);
-  const total = cart.reduce(
-    (n, c) => n + (products.find((p) => p.id === c.id)?.price || 0) * c.quantity,
-    0,
-  );
-  useEffect(() => localStorage.setItem("re-cart", JSON.stringify(cart)), [cart]);
-  useEffect(() => localStorage.setItem("re-orders", JSON.stringify(orders)), [orders]);
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
     setMenu(false);
   }, [path]);
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
-  useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelected(null);
-        setBag(false);
         setMenu(false);
       }
     };
     window.addEventListener("keydown", listener);
-    document.body.style.overflow = selected || bag || menu ? "hidden" : "";
+    document.body.style.overflow = selected || menu ? "hidden" : "";
     return () => {
       window.removeEventListener("keydown", listener);
       document.body.style.overflow = "";
     };
-  }, [selected, bag, menu]);
-  const available = (p: Product, size: string) =>
-    Math.max(
-      0,
-      (p.sizeStock[size as keyof typeof p.sizeStock] || 0) -
-        cart.filter((c) => c.id === p.id && c.size === size).reduce((n, c) => n + c.quantity, 0),
-    );
-  const add = (p: Product, size: string) => {
-    if (!available(p, size)) return;
-    setCart((prev) => {
-      const existing = prev.find((c) => c.id === p.id && c.size === size);
-      return existing
-        ? prev.map((c) => (c === existing ? { ...c, quantity: c.quantity + 1 } : c))
-        : [...prev, { id: p.id, size, quantity: 1 }];
-    });
-    setToast(`${p.name} added to your bag`);
-  };
-  const update = (item: CartItem, delta: number) =>
-    setCart((prev) =>
-      prev.flatMap((c) =>
-        c.id === item.id && c.size === item.size
-          ? c.quantity + delta > 0
-            ? [{ ...c, quantity: c.quantity + delta }]
-            : []
-          : [c],
-      ),
-    );
+  }, [selected, menu]);
   const shop = (filter = "All pieces") => {
     setCategory(filter);
     navigate("/clothes");
@@ -131,8 +66,6 @@ export default function Store() {
       (color === "All colours" || p.color === color) &&
       `${p.name} ${p.color} ${p.category}`.toLowerCase().includes(search.toLowerCase()),
   );
-  if (sort === "Price: low to high") filtered = [...filtered].sort((a, b) => a.price - b.price);
-  if (sort === "Price: high to low") filtered = [...filtered].sort((a, b) => b.price - a.price);
   const featured = [3, 9, 6, 1]
     .map((id) => products.find((p) => p.id === id))
     .filter(Boolean) as Product[];
@@ -147,7 +80,7 @@ export default function Store() {
     ["Clothes", "/clothes"],
     ["Collection", "/collection"],
     ["About", "/about"],
-    ["Checkout", "/checkout"],
+    ["Sign in", "/sign-in"],
   ];
   return (
     <div className={reduce ? "store reduced-motion" : "store"}>
@@ -183,21 +116,6 @@ export default function Store() {
             }}
           >
             <Search size={19} />
-          </button>
-          <button
-            className="bag-button"
-            aria-label={`Open shopping bag, ${count} items`}
-            onClick={() => setBag(true)}
-          >
-            <ShoppingBag size={19} />
-            <span className="bag-label">Bag</span>
-            <motion.span
-              key={count}
-              animate={reduce ? {} : { scale: [1, 1.35, 1] }}
-              className="bag-count"
-            >
-              {count}
-            </motion.span>
           </button>
           <button className="mobile-menu" aria-label="Open menu" onClick={() => setMenu(true)}>
             <Menu size={22} />
@@ -240,7 +158,7 @@ export default function Store() {
                     className="hero-ctas"
                   >
                     <button className="button gold" onClick={() => shop()}>
-                      SHOP THE DROP <ArrowUpRight size={19} />
+                      EXPLORE THE DROP <ArrowUpRight size={19} />
                     </button>
                     <Link className="text-link" href="/collection">
                       Explore the collection <ArrowRight size={17} />
@@ -406,9 +324,7 @@ export default function Store() {
                 </button>
               </div>
               <div className="filter-tools">
-                <span>
-                  {filtered.length} pieces <span className="muted">/ sample prices in ZAR</span>
-                </span>
+                <span>{filtered.length} designs</span>
                 <div>
                   <SlidersHorizontal size={15} />
                   <select
@@ -417,15 +333,6 @@ export default function Store() {
                     onChange={(e) => setColor(e.target.value)}
                   >
                     {["All colours", ...Object.keys(colorHex)].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Sort products"
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value)}
-                  >
-                    {["Featured", "Price: low to high", "Price: high to low"].map((c) => (
                       <option key={c}>{c}</option>
                     ))}
                   </select>
@@ -598,163 +505,6 @@ export default function Store() {
                 ))}
               </div>
             </section>
-          ) : path === "/checkout" ? (
-            <section className="section checkout">
-              <div className="page-heading">
-                <span className="eyebrow">THE FINAL DETAIL</span>
-                <h1>
-                  Your next <span>statement.</span>
-                </h1>
-                <p>Demo checkout — no payment is collected and no real order is placed.</p>
-              </div>
-              {confirmation ? (
-                <div className="success">
-                  <Check size={42} />
-                  <span className="eyebrow">DEMO ORDER COMPLETE</span>
-                  <h2>You’re part of the culture.</h2>
-                  <p>
-                    Order {confirmation.number} · {money(confirmation.total)}
-                  </p>
-                  <p>
-                    This demo order is saved on this device only. Nothing will be charged or
-                    shipped.
-                  </p>
-                  <button
-                    className="button gold"
-                    onClick={() => {
-                      setConfirmation(null);
-                      shop();
-                    }}
-                  >
-                    CONTINUE EXPLORING <ArrowRight size={18} />
-                  </button>
-                </div>
-              ) : !cart.length ? (
-                <div className="empty">
-                  <ShoppingBag size={38} />
-                  <h2>Your bag is waiting.</h2>
-                  <p>Find a piece that feels like you.</p>
-                  <button className="button gold" onClick={() => shop()}>
-                    EXPLORE THE COLLECTION <ArrowRight size={18} />
-                  </button>
-                </div>
-              ) : (
-                <div className="checkout-layout">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      setSubmitting(true);
-                      const order = { number: `RE-${Date.now().toString().slice(-7)}`, total };
-                      setOrders((prev) => [order, ...prev]);
-                      setConfirmation(order);
-                      setCart([]);
-                      setSubmitting(false);
-                    }}
-                  >
-                    <h2>01 / Your details</h2>
-                    <div className="form-grid">
-                      <label>
-                        First name
-                        <input required aria-label="First name" autoComplete="on" />
-                      </label>
-                      <label>
-                        Last name
-                        <input required aria-label="Last name" autoComplete="on" />
-                      </label>
-                    </div>
-                    <label>
-                      Email address
-                      <input
-                        type="email"
-                        required
-                        aria-label="Email address"
-                        autoComplete="email"
-                      />
-                    </label>
-                    <label>
-                      Phone number
-                      <input type="tel" required aria-label="Phone number" autoComplete="tel" />
-                    </label>
-                    <h2>02 / Delivery details</h2>
-                    <label>
-                      Street address
-                      <input required aria-label="Street address" autoComplete="street-address" />
-                    </label>
-                    <div className="form-grid">
-                      <label>
-                        City
-                        <input required aria-label="City" autoComplete="address-level2" />
-                      </label>
-                      <label>
-                        Postal code
-                        <input
-                          required
-                          pattern="[0-9]{4}"
-                          title="Enter a four-digit South African postal code"
-                          aria-label="Postal code"
-                          autoComplete="postal-code"
-                        />
-                      </label>
-                    </div>
-                    <label>
-                      Province
-                      <select required aria-label="Province">
-                        <option value="">Select your province</option>
-                        {[
-                          "Eastern Cape",
-                          "Free State",
-                          "Gauteng",
-                          "KwaZulu-Natal",
-                          "Limpopo",
-                          "Mpumalanga",
-                          "North West",
-                          "Northern Cape",
-                          "Western Cape",
-                        ].map((p) => (
-                          <option key={p}>{p}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <p className="note">
-                      <ShieldCheck size={18} /> Demo only. No card details required. Delivery is not
-                      arranged.
-                    </p>
-                    <button className="button gold" disabled={submitting} type="submit">
-                      {submitting ? "SAVING…" : "PLACE DEMO ORDER"} <ArrowRight size={18} />
-                    </button>
-                  </form>
-                  <aside className="order-summary">
-                    <span className="eyebrow">
-                      YOUR SELECTION / {count} {count === 1 ? "PIECE" : "PIECES"}
-                    </span>
-                    {cart.map((c) => {
-                      const p = products.find((p) => p.id === c.id);
-                      return p ? (
-                        <CartLine
-                          key={`${c.id}-${c.size}`}
-                          p={p}
-                          item={c}
-                          update={update}
-                          canAdd={available(p, c.size) > 0}
-                        />
-                      ) : null;
-                    })}
-                    <div className="totals">
-                      <span>
-                        Subtotal<b>{money(total)}</b>
-                      </span>
-                      <span>
-                        Demo delivery<b>Complimentary</b>
-                      </span>
-                      <span className="grand-total">
-                        Total<b>{money(total)}</b>
-                      </span>
-                    </div>
-                    <p className="note">Sample prices · ZAR · Demo order only</p>
-                  </aside>
-                </div>
-              )}
-            </section>
           ) : (
             <section className="section empty">
               <h1>That page isn’t in this collection.</h1>
@@ -773,7 +523,7 @@ export default function Store() {
           <Truck size={20} /> South African storefront
         </span>
         <span>
-          <ShieldCheck size={20} /> No-charge demo checkout
+          <ShieldCheck size={20} /> Online ordering not yet open
         </span>
       </div>
       <footer>
@@ -793,135 +543,23 @@ export default function Store() {
             <Link href="/about">Our story</Link>
           </div>
           <div>
-            <span className="eyebrow">YOUR SELECTION</span>
-            <button onClick={() => setBag(true)}>Shopping bag ({count})</button>
-            <Link href="/checkout">Demo checkout</Link>
-            <span className="footer-small">Sizes XS–XL / One size</span>
+            <span className="eyebrow">ACCOUNTS</span>
+            <Link href="/sign-in">Sign in</Link>
           </div>
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} RE ENTERTAINMENT</span>
-          <span>Sample pricing · 5 items per design · Demo size allocation</span>
+          <span>Catalogue only · Online orders not yet open</span>
           <span>AN IDENTITY. NOT A TREND.</span>
         </div>
       </footer>
       <AnimatePresence>
-        {toast && (
-          <motion.div
-            aria-live="polite"
-            className="toast"
-            initial={{ y: 40, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 20, opacity: 0 }}
-          >
-            <Check size={18} />
-            {toast}
-            <button
-              onClick={() => {
-                setBag(true);
-                setToast("");
-              }}
-            >
-              View bag <ArrowRight size={14} />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
         {selected && (
           <ProductModal
-            p={selected}
+            p={products.find((p) => p.id === selected.id) ?? selected}
             onClose={() => setSelected(null)}
-            add={add}
-            available={available}
             reduce={!!reduce}
           />
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {bag && (
-          <>
-            <motion.div
-              className="overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setBag(false)}
-            />
-            <motion.dialog
-              open
-              aria-modal="true"
-              aria-label="Shopping bag"
-              className="bag-drawer"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 250 }}
-            >
-              <div className="drawer-header">
-                <h2>
-                  Your bag <span>({count})</span>
-                </h2>
-                <button aria-label="Close shopping bag" onClick={() => setBag(false)}>
-                  <X />
-                </button>
-              </div>
-              <span className="eyebrow">GOOD TASTE. GREAT CHOICE.</span>
-              <div className="bag-lines">
-                {cart.length ? (
-                  cart.map((c) => {
-                    const p = products.find((p) => p.id === c.id);
-                    return p ? (
-                      <CartLine
-                        key={`${c.id}-${c.size}`}
-                        p={p}
-                        item={c}
-                        update={update}
-                        canAdd={available(p, c.size) > 0}
-                      />
-                    ) : null;
-                  })
-                ) : (
-                  <div className="empty">
-                    <ShoppingBag size={38} />
-                    <h2>A little quiet in here.</h2>
-                    <p>Your next statement is waiting.</p>
-                    <button
-                      className="button gold"
-                      onClick={() => {
-                        setBag(false);
-                        shop();
-                      }}
-                    >
-                      SHOP THE DROP <ArrowRight size={17} />
-                    </button>
-                  </div>
-                )}
-              </div>
-              {!!cart.length && (
-                <div className="drawer-bottom">
-                  <div className="grand-total">
-                    <span>Subtotal</span>
-                    <b>{money(total)}</b>
-                  </div>
-                  <p className="note">Sample prices in ZAR. No real charges.</p>
-                  <button
-                    className="button gold"
-                    onClick={() => {
-                      setBag(false);
-                      setConfirmation(null);
-                      navigate("/checkout");
-                    }}
-                  >
-                    CONTINUE TO CHECKOUT <ArrowRight size={18} />
-                  </button>
-                  <button className="continue" onClick={() => setBag(false)}>
-                    Continue exploring
-                  </button>
-                </div>
-              )}
-            </motion.dialog>
-          </>
         )}
       </AnimatePresence>
       <AnimatePresence>
@@ -1002,14 +640,12 @@ function ProductCard({
       </button>
       <div className="product-info">
         <button onClick={() => onOpen(p)}>{p.name}</button>
-        <span>{money(p.price)}</span>
       </div>
       <div className="product-meta">
         <span>
           <i style={{ background: colorHex[p.color] }} />
           {p.color} <span className="meta-divider">/</span> {p.category}
         </span>
-        <span className="stock-dot">{p.stock} sample units</span>
       </div>
     </motion.article>
   );
@@ -1017,22 +653,17 @@ function ProductCard({
 function ProductModal({
   p,
   onClose,
-  add,
-  available,
   reduce,
 }: {
   p: Product;
   onClose: () => void;
-  add: (p: Product, size: string) => void;
-  available: (p: Product, size: string) => number;
   reduce: boolean;
 }) {
+  const { data: config } = useQuery(checkoutConfig);
+  const canTest = config?.testCheckout && p.confirmed && p.stock > 0;
   const [view, setView] = useState(0);
-  const [size, setSize] = useState(p.sizes.length === 1 ? "One size" : "");
-  const [guide, setGuide] = useState(false);
   const start = useRef(0);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [added, setAdded] = useState(false);
   useEffect(() => {
     buttonRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -1053,7 +684,6 @@ function ProductModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const remaining = p.sizes.reduce((n, s) => n + available(p, s), 0);
   return (
     <>
       <motion.div
@@ -1135,9 +765,6 @@ function ProductModal({
             {p.category.toUpperCase()} / {p.color.toUpperCase()}
           </span>
           <h2 id="product-title">{p.name}</h2>
-          <div className="detail-price">
-            {money(p.price)} <span>Sample price · ZAR</span>
-          </div>
           <p>
             A signature RE piece in {p.color.toLowerCase()}. An everyday silhouette, finished with
             an identity that’s unmistakably yours.
@@ -1147,60 +774,13 @@ function ProductModal({
             <i style={{ background: colorHex[p.color] }} />
             {p.color}
           </div>
-          <div className="size-heading">
-            <span className="eyebrow">SELECT SIZE{size && ` / ${size}`}</span>
-            <button onClick={() => setGuide(!guide)}>
-              {guide ? "Hide size info" : "Size information"}
-            </button>
-          </div>
-          <div className="size-options">
-            {p.sizes.map((s) => (
-              <button
-                key={s}
-                className={s === size ? "selected" : ""}
-                disabled={!available(p, s)}
-                onClick={() => {
-                  setSize(s);
-                  setAdded(false);
-                }}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          {guide && (
-            <div className="size-guide">
-              {p.sizes.length === 1
-                ? "Accessories use one-size sizing."
-                : "Demo size range: XS, S, M, L, XL. One unit per size. Actual garment measurements are not provided in the catalogue."}
-            </div>
-          )}
-          <div className="stock-line">
-            <i />
-            {size
-              ? `${available(p, size)} available in ${size}`
-              : `${remaining} available across all sizes`}
-            <span>Demo stock</span>
-          </div>
-          <motion.button
-            whileTap={reduce ? {} : { scale: 0.97 }}
-            disabled={!size || !available(p, size)}
-            className="button gold add-button"
-            onClick={() => {
-              add(p, size);
-              setAdded(true);
-            }}
-          >
-            {added ? "ADDED TO YOUR BAG" : !size ? "SELECT YOUR SIZE" : "ADD TO BAG"}
-            {added ? <Check size={19} /> : <ShoppingBag size={19} />}
-          </motion.button>
           <div className="product-disclosure">
             <ShieldCheck size={16} />
-            <span>
-              Five units per design. Sample size allocation.
-              <br />
-              Demo checkout — no charges or shipments.
-            </span>
+            {canTest ? (
+              <Link href={`/checkout?item=${p.id}`}>Try test checkout</Link>
+            ) : (
+              <span>Online ordering is not yet open.</span>
+            )}
           </div>
           <a
             href={p.catalogue}
@@ -1213,47 +793,5 @@ function ProductModal({
         </div>
       </motion.dialog>
     </>
-  );
-}
-function CartLine({
-  p,
-  item,
-  update,
-  canAdd,
-}: {
-  p: Product;
-  item: CartItem;
-  update: (c: CartItem, d: number) => void;
-  canAdd: boolean;
-}) {
-  return (
-    <div className="cart-line">
-      <img src={p.images[0]} alt={`${p.color} ${p.name}`} />
-      <div>
-        <h3>{p.name}</h3>
-        <p>
-          {p.color} / {item.size}
-        </p>
-        <div className="quantity">
-          <button aria-label={`Decrease ${p.name} quantity`} onClick={() => update(item, -1)}>
-            <Minus size={12} />
-          </button>
-          <span>{item.quantity}</span>
-          <button
-            disabled={!canAdd}
-            aria-label={`Increase ${p.name} quantity`}
-            onClick={() => update(item, 1)}
-          >
-            <Plus size={12} />
-          </button>
-        </div>
-      </div>
-      <div className="cart-line-end">
-        <b>{money(p.price * item.quantity)}</b>
-        <button aria-label={`Remove ${p.name}`} onClick={() => update(item, -item.quantity)}>
-          <Trash2 size={15} />
-        </button>
-      </div>
-    </div>
   );
 }

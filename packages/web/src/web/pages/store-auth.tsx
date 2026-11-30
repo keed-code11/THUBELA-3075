@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useAdminSession } from "../queries/admin";
 import { supabase, useSession } from "../lib/supabase";
@@ -38,123 +38,173 @@ export function GoogleSignIn({ admin = false }: { admin?: boolean }) {
   );
 }
 
+type EmailMode = "sign-in" | "sign-up" | "reset" | "new-password";
+
+const emailLabels: Record<EmailMode, string> = {
+  "sign-in": "Sign in with email",
+  "sign-up": "Create an account",
+  reset: "Send reset link",
+  "new-password": "Save new password",
+};
+
+function EmailForm({ mode, onRecoveryDone }: { mode: EmailMode; onRecoveryDone?: () => void }) {
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const newPassword = mode === "sign-up" || mode === "new-password";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || pending || submitted) return;
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    const email = String(form.get("email") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    const redirectTo = `${window.location.origin}/sign-in`;
+    setPending(true);
+    setNotice("");
+    try {
+      if (mode === "sign-in") {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+          setNotice(
+            error.code === "email_not_confirmed"
+              ? "Confirm your email using the link in your inbox, then sign in."
+              : "Could not sign in. Check your email and password and try again.",
+          );
+        }
+      } else if (mode === "sign-up") {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: redirectTo },
+        });
+        if (error) throw error;
+        if (!data.session) {
+          element.reset();
+          setSubmitted(true);
+          setNotice("Check your inbox for a confirmation link. Open it in this browser.");
+        }
+      } else if (mode === "reset") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+        if (error) throw error;
+        setSubmitted(true);
+        setNotice("If an account exists for this email, open the reset link in this browser.");
+      } else {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        onRecoveryDone?.();
+      }
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      setNotice(
+        code === "weak_password" || code === "same_password"
+          ? "Choose a stronger password you haven't used for this account."
+          : "Could not complete this request. Please try again in a moment.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form method="post" onSubmit={submit} aria-label={emailLabels[mode]} className="bp-email-form">
+      {mode !== "new-password" && (
+        <label>
+          Email address
+          <input
+            aria-label="Email address"
+            type="email"
+            name="email"
+            autoComplete="email"
+            maxLength={254}
+            required
+          />
+        </label>
+      )}
+      {mode !== "reset" && (
+        <label>
+          {mode === "new-password" ? "New password" : "Password"}
+          <input
+            aria-label={mode === "new-password" ? "New password" : "Password"}
+            name="password"
+            type="password"
+            autoComplete={newPassword ? "new-password" : "current-password"}
+            minLength={newPassword ? 8 : undefined}
+            required
+          />
+          {newPassword && <small>Use at least 8 characters.</small>}
+        </label>
+      )}
+      <button className="bp-primary" disabled={!supabase || pending || submitted}>
+        {pending ? "Please wait…" : emailLabels[mode]}
+      </button>
+      {notice && <output className="bp-notice">{notice}</output>}
+    </form>
+  );
+}
+
 export function CustomerAuth() {
   const session = useSession();
-  const [method, setMethod] = useState<"google" | "phone">("google");
-  const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
-  const [sentTo, setSentTo] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<Exclude<EmailMode, "new-password">>("sign-in");
+  const [recoveryUser, setRecoveryUser] = useState<string | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  useEffect(() => {
+    if (!supabase) return;
+    const { data } = supabase.auth.onAuthStateChange((event, current) => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryUser(current?.user.id ?? null);
+      if (event === "SIGNED_OUT") {
+        setRecoveryUser(null);
+        setPasswordChanged(false);
+        setMode("sign-in");
+      }
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  if (!supabase) return <p>Account sign-in is unavailable right now.</p>;
   if (session === undefined) return <p>Checking your session…</p>;
+  if (session && session.user.id === recoveryUser)
+    return (
+      <EmailForm
+        mode="new-password"
+        onRecoveryDone={() => {
+          setRecoveryUser(null);
+          setPasswordChanged(true);
+        }}
+      />
+    );
   if (session)
     return (
       <>
-        <p>Signed in. Payments are still disabled in staging.</p>
+        <p>{passwordChanged ? "Password updated. You’re signed in." : "You’re signed in."}</p>
         <button className="bp-primary" onClick={() => void supabase?.auth.signOut()}>
           Sign out
         </button>
       </>
     );
   return (
-    <>
-      <div className="bp-switch">
-        <button className={method === "google" ? "active" : ""} onClick={() => setMethod("google")}>
-          Google
-        </button>
-        <button className={method === "phone" ? "active" : ""} onClick={() => setMethod("phone")}>
-          Phone number
-        </button>
-      </div>
-      {method === "google" ? (
-        <GoogleSignIn />
-      ) : (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!supabase || busy) return;
-            const normalized = phone.replace(/[\s()-]/g, "").replace(/^0/, "+27");
-            if (!sentTo && !/^\+27[1-9]\d{8}$/.test(normalized)) {
-              setNotice("Enter a valid South African number, including +27.");
-              return;
-            }
-            setBusy(true);
-            setNotice("");
-            try {
-              if (sentTo) {
-                const { error } = await supabase.auth.verifyOtp({
-                  phone: sentTo,
-                  token: code.trim(),
-                  type: "sms",
-                });
-                if (error) setNotice("Verification failed. Check the code or request a new one.");
-              } else {
-                const { error } = await supabase.auth.signInWithOtp({ phone: normalized });
-                if (error)
-                  setNotice(
-                    "No code was sent. The SMS provider may not be enabled, or this number is temporarily rate-limited.",
-                  );
-                else {
-                  setSentTo(normalized);
-                  setNotice("If the number is reachable, your code should arrive shortly.");
-                }
-              }
-            } catch {
-              setNotice("Could not connect. Try again.");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label>
-            South African phone number
-            <input
-              aria-label="South African phone number"
-              type="tel"
-              autoComplete="tel"
-              placeholder="+27 82 123 4567"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              disabled={!!sentTo || busy}
-              required
-            />
-          </label>
-          {sentTo && (
-            <label>
-              Verification code
-              <input
-                aria-label="Verification code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
-              />
-            </label>
-          )}
-          <button className="bp-primary" disabled={!supabase || busy}>
-            {busy ? "Please wait…" : sentTo ? "Verify code" : "Send verification code"}
-          </button>
-          {sentTo && (
-            <button
-              type="button"
-              onClick={() => {
-                setSentTo("");
-                setCode("");
-                setNotice("");
-              }}
-            >
-              Use a different number
+    <section className="bp-auth-options" aria-label="Customer account">
+      <GoogleSignIn />
+      <div className="bp-auth-divider">Or use your email</div>
+      <EmailForm key={mode} mode={mode} />
+      <div className="bp-auth-actions">
+        {mode === "sign-in" ? (
+          <>
+            <button type="button" onClick={() => setMode("sign-up")}>
+              New here? Create an account
             </button>
-          )}
-          {notice && <output className="bp-notice">{notice}</output>}
-        </form>
-      )}
-      <p className="bp-muted">
-        Google and SMS must be enabled by the store owner before sign-in can work.
-      </p>
-    </>
+            <button type="button" onClick={() => setMode("reset")}>
+              Forgot password?
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => setMode("sign-in")}>
+            Back to sign in
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 
