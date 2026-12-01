@@ -1,6 +1,6 @@
-import { TestCheckout } from "./pages/test-checkout";
+import { Checkout } from "./pages/checkout";
 import Store from "./pages/store";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import BusinessPreview from "./pages/business-preview";
 import { AdminGate } from "./pages/store-auth";
 import { Provider } from "./components/provider";
@@ -8,6 +8,7 @@ import { AgentFeedback, RunableBadge } from "@runablehq/website-runtime";
 
 function App() {
   const [path] = useLocation();
+  const search = useSearch();
   return (
     <Provider>
       {path === "/admin" ? (
@@ -17,7 +18,7 @@ function App() {
       ) : path === "/sign-in" ? (
         <BusinessPreview />
       ) : path === "/checkout" ? (
-        <TestCheckout />
+        <Checkout key={search} />
       ) : (
         <Store />
       )}

@@ -3,7 +3,7 @@ import { createApp } from "./__core/app";
 import { ping } from "./routes/ping";
 import { admin as storeAdmin } from "./routes/admin";
 import { orders } from "./routes/orders";
-import { reconcileTestOrder, validPaystackSignature } from "./services/paystack";
+import { reconcileOrder, validPaystackSignature } from "./services/paystack";
 import { catalogue } from "./routes/catalogue";
 
 // API features are oRPC procedures, one file per feature in ./routes/,
@@ -28,16 +28,25 @@ const app = createApp(router);
 // register here with full paths, e.g. app.post("/api/webhooks/example", ...)
 
 app.post("/api/webhooks/paystack", async (c) => {
-  const body = await c.req.text();
-  if (!(await validPaystackSignature(body, c.req.header("x-paystack-signature"))))
-    return c.json({ error: "Invalid signature" }, 401);
+  const body = await c.req.arrayBuffer();
+  const signature = c.req.header("x-paystack-signature");
+  const mode = (await validPaystackSignature(body, signature, "live"))
+    ? "live"
+    : (await validPaystackSignature(body, signature, "test"))
+      ? "test"
+      : null;
+  if (!mode) return c.json({ error: "Invalid signature" }, 401);
   try {
-    const event = JSON.parse(body);
-    if (event.event === "charge.success" && typeof event.data?.reference === "string") {
-      const match = /^re-test-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(
+    const event = JSON.parse(new TextDecoder().decode(body));
+    if (event?.event === "charge.success" && typeof event.data?.reference === "string") {
+      const match = /^re-(live|test)-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(
         event.data.reference,
       );
-      if (match) await reconcileTestOrder(match[1]);
+      if (match?.[1] === mode) {
+        const status = await reconcileOrder(match[2], mode);
+        if (status === "pending" || status === "expired")
+          return c.json({ error: "Waiting for Paystack verification" }, 503);
+      }
     }
     return c.json({ received: true }, 200);
   } catch {

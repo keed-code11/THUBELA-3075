@@ -20,6 +20,7 @@ import { checkoutConfig } from "../queries/orders";
 import { useCatalogue } from "../queries/catalogue";
 import type { AppRouterClient } from "../../api";
 type Product = Awaited<ReturnType<AppRouterClient["catalogue"]["list"]>>[number];
+const priceFormatter = new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR" });
 const categories = ["All pieces", "Hoodies", "T-shirts", "Polos", "Bottoms", "Accessories"];
 const colorHex: Record<string, string> = {
   Onyx: "#151515",
@@ -30,6 +31,7 @@ const colorHex: Record<string, string> = {
 };
 export default function Store() {
   const [path, navigate] = useLocation();
+  const { data: checkout } = useQuery(checkoutConfig);
   const { data: products = [], isLoading, isError, refetch } = useCatalogue();
   const [menu, setMenu] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
@@ -523,7 +525,8 @@ export default function Store() {
           <Truck size={20} /> South African storefront
         </span>
         <span>
-          <ShieldCheck size={20} /> Online ordering not yet open
+          <ShieldCheck size={20} />{" "}
+          {checkout?.liveCheckout ? "Secure checkout via Paystack" : "Online ordering not yet open"}
         </span>
       </div>
       <footer>
@@ -545,11 +548,16 @@ export default function Store() {
           <div>
             <span className="eyebrow">ACCOUNTS</span>
             <Link href="/sign-in">Sign in</Link>
+            <Link href="/checkout">Your orders</Link>
           </div>
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} RE ENTERTAINMENT</span>
-          <span>Catalogue only · Online orders not yet open</span>
+          <span>
+            {checkout?.liveCheckout
+              ? "Owner delivery across South Africa"
+              : "Catalogue only · Online orders not yet open"}
+          </span>
           <span>AN IDENTITY. NOT A TREND.</span>
         </div>
       </footer>
@@ -640,6 +648,7 @@ function ProductCard({
       </button>
       <div className="product-info">
         <button onClick={() => onOpen(p)}>{p.name}</button>
+        {p.saved && <span>{priceFormatter.format(p.price)}</span>}
       </div>
       <div className="product-meta">
         <span>
@@ -660,7 +669,7 @@ function ProductModal({
   reduce: boolean;
 }) {
   const { data: config } = useQuery(checkoutConfig);
-  const canTest = config?.testCheckout && p.confirmed && p.stock > 0;
+  const canBuy = config?.mode && p.confirmed && p.stock > 0;
   const [view, setView] = useState(0);
   const start = useRef(0);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -765,6 +774,7 @@ function ProductModal({
             {p.category.toUpperCase()} / {p.color.toUpperCase()}
           </span>
           <h2 id="product-title">{p.name}</h2>
+          {p.saved && <div className="detail-price">{priceFormatter.format(p.price)}</div>}
           <p>
             A signature RE piece in {p.color.toLowerCase()}. An everyday silhouette, finished with
             an identity that’s unmistakably yours.
@@ -776,10 +786,18 @@ function ProductModal({
           </div>
           <div className="product-disclosure">
             <ShieldCheck size={16} />
-            {canTest ? (
-              <Link href={`/checkout?item=${p.id}`}>Try test checkout</Link>
+            {canBuy ? (
+              <Link href={`/checkout?item=${p.id}`}>
+                {config?.liveCheckout ? "Buy now" : "Try test checkout"}
+              </Link>
             ) : (
-              <span>Online ordering is not yet open.</span>
+              <span>
+                {!config?.mode
+                  ? "Online ordering is not yet open."
+                  : !p.confirmed
+                    ? "This item is not available for checkout."
+                    : "Out of stock."}
+              </span>
             )}
           </div>
           <a

@@ -2,15 +2,15 @@
 
 ## Current status
 
-- **Live ordering is off.** The checkout and database accept Paystack Test Mode only. The test checkout is also switched off until a staging origin, Cape Town postcode list and tester emails are configured.
-- Three migrations are applied to the connected Supabase project. The catalogue has 24 designs and 10 existing product edits. None is confirmed for checkout and there are no orders. Existing edits were preserved, but do not automatically make items orderable.
+- **Live ordering is off.** The app also supports live checkout, but the live key and public seller contact details are intentionally blank. See [the live launch checklist](LIVE-STORE-LAUNCH.md). Test checkout is configured in the preview. The published deployment still reported Test Mode off after these settings were applied locally; republish the updated preview.
+- Four migrations are applied to the connected Supabase project. The catalogue has 24 designs. Saved admin prices show on product cards and details. Sample prices stay hidden. Publishing a price does not enable checkout.
 - The verified Google account `keedcode@gmail.com` is on the admin allowlist. Google and email sign-in are enabled; email confirmation is required; phone authentication is off. Public sign-in and production email delivery still need verification.
-- The connected database passed rolled-back checks for restricted access, unconfirmed products, unavailable sizes, changed prices and fees, and two buyers attempting to reserve a single unit. Stock was unchanged. Browser and API checks with mocked payment responses passed, including signature rejection, amount mismatch, and duplicate callback handling. **No Paystack transaction has been created or verified end to end.**
+- The connected database passed rolled-back checks for restricted access, unconfirmed products, unavailable sizes, changed prices and fees, and two buyers attempting to reserve a single unit. Stock was unchanged. Browser and API checks with mocked payment responses passed, including signature rejection, amount mismatch, and duplicate callback handling. The real Supabase and Paystack Test Mode integration passed sign-in, delivery quotes, order reservation, and ZAR checkout initialization. The hosted payment page presented a browser verification challenge in the automated test; no successful test payment has been verified. The temporary user and order were removed. Both the preview and the published webhook accepted a signed connectivity check.
 
 ## 1. Prepare a staging site
 
-1. Use **Publish** in the Runable site preview or the Node 24/Vercel setup in `DEPLOY-NODE-VERCEL.md`. Choose a stable HTTPS staging URL, separate from the live shop. Neither `www.reeentertainment.co.za` nor `reeentertainment.mtechlabs.co.za` resolved at the time of testing.
-2. The migrations are already applied in the connected project. For a fresh staging project, apply `202611260001_store_catalogue.sql`, `202611300001_store_orders.sql`, then `202611300002_store_product_confirmation.sql` from `supabase/migrations/`. Use your Supabase dashboard login and leave RLS and grants as written.
+1. Republish the Runable preview to the existing staging URL, `https://reentertainment.runable.site`. After republishing, open a confirmed in-stock design and check that its checkout shows **Test checkout**. For another hosting provider, see `DEPLOY-NODE-VERCEL.md`.
+2. The migrations are already applied in the connected project. For a fresh staging project, apply `202611260001_store_catalogue.sql`, `202611300001_store_orders.sql`, `202611300002_store_product_confirmation.sql`, then `202612010001_store_live_orders.sql` from `supabase/migrations/`. Use your Supabase dashboard login and leave RLS and grants as written.
 3. Set up the auth URLs below. As the owner, sign in at `/admin` → **Products**, review the actual selling price and stock for each size, and tick the confirmation box before saving. Start with one product for the test. Keep sizes at zero stock if unavailable.
 
 ## 2. Enable Google and grant the owner role
@@ -34,20 +34,20 @@
 
 ## 4. Enable and exercise Test Mode
 
-Keep the Paystack secret in Test Mode (`sk_test_…`). The app rejects a live key. Define the following server-only settings on the staging deployment, then redeploy:
+Keep the Paystack secret in Test Mode (`sk_test_…`). Use `PAYSTACK_SECRET_KEY` for the test key only; leave `PAYSTACK_LIVE_SECRET_KEY` blank in staging. These server-only settings are already in the local preview environment. Republish the preview. If the deployment has separate environment settings, use these exact values there and redeploy:
 
 | Variable | Value |
 |---|---|
-| `STORE_TEST_ORIGIN` | Exact public HTTPS staging origin, with no path or trailing slash |
-| `STORE_CAPE_TOWN_POSTCODES` | Comma-separated, owner-approved four-digit postcodes eligible for R50 delivery |
-| `STORE_TEST_BUYER_EMAILS` | Comma-separated list of approved testers with verified email addresses |
+| `STORE_TEST_ORIGIN` | `https://reentertainment.runable.site` (no trailing slash) |
+| `STORE_CAPE_TOWN_POSTCODES` | `7455,7750` |
+| `STORE_TEST_BUYER_EMAILS` | `reeentertainment@gmail.com` |
 
-The checkout charges **R50** for a matching postcode in the Western Cape and **R100** elsewhere in South Africa. Delivery is owner-operated, weekdays **12:00–16:00**. No VAT is charged and no PAXI option is offered. No test orders should be fulfilled.
+The checkout charges **R50** for a matching postcode in the Western Cape and **R100** elsewhere in South Africa. Delivery is owner-operated, Monday through Thursday **12:00–16:00** (allow up to 48 hours during delivery days). No VAT is charged and no PAXI option is offered. No test orders should be fulfilled.
 
-1. Confirm the staging endpoint `/api/webhooks/paystack` is reachable and rejects unsigned requests. In Paystack **Test Mode** only, set the webhook to `https://<staging-host>/api/webhooks/paystack`. Do not set a live webhook here.
-2. Sign in as an approved tester, open an owner-confirmed product from `/clothes`, and choose **Try test checkout**. Use fictional delivery details, then check the item, size, delivery fee and ZAR total against the hosted Paystack page. Use only a [Paystack test card](https://paystack.com/docs/payments/test-payments/).
-3. After Paystack redirects back to `/checkout`, choose **Check payment status**. Verify that the test payment appears as paid under `/admin` → **Orders**. The redirect itself does not confirm payment: the server checks the reference, amount, currency and Test Mode status directly with Paystack. Check Paystack's event delivery log separately to confirm the webhook was received.
-4. Also test a failed payment, an abandoned checkout, a replayed success event, and two accounts competing for the last item. Test inventory holds do not decrement real stock. A tester can find a pending order and resume it if a payment link was saved. Abandoned holds and failed initializations do not automatically clear; do not manually remove a hold without checking the gateway reference `re-test-<order UUID>` first. There is no order email, fulfilment or refunds flow in this version.
+1. Confirm the staging endpoint `/api/webhooks/paystack` is reachable and rejects unsigned requests. In Paystack **Test Mode** only, set the webhook to `https://reentertainment.runable.site/api/webhooks/paystack`. Do not set a live webhook here.
+2. Sign in with Google as `reeentertainment@gmail.com`, open an owner-confirmed product from `/clothes`, and choose **Try test checkout**. Use fictional delivery details, then check the item, size, delivery fee and ZAR total against the hosted Paystack page. Use only a [Paystack test card](https://paystack.com/docs/payments/test-payments/).
+3. After Paystack redirects back to `/checkout`, choose **Check payment status**. Verify that the test payment appears as paid under `/admin` → **Orders → Test orders**. The redirect itself does not confirm payment: the server checks the reference, amount, currency and Test Mode status directly with Paystack. Check Paystack's event delivery log separately to confirm the webhook was received.
+4. Also test a failed payment, an abandoned checkout, a replayed success event, and two accounts competing for the last item. Test inventory holds do not decrement real stock. A tester can find a pending order and resume it if a payment link was saved. Abandoned test holds do not automatically clear; do not manually remove a hold without checking the gateway reference `re-test-<order UUID>` first. There is no order email, fulfilment or refunds flow in this version.
 
 ## 5. Staging environment
 
@@ -55,6 +55,4 @@ The app also needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (publ
 
 ## Before the first real order
 
-- Complete and record the end-to-end Paystack test, webhook, stock and auth checks above. Verify real confirmation and reset email delivery.
-- Confirm the final seller identity and address, delivery lead time and published returns terms. Use `reeentertainment@gmail.com` for support and returns. A short notification window must not override statutory rights. See the [Electronic Communications and Transactions Act](https://www.gov.za/sites/default/files/gcis_document/201409/a25-02.pdf).
-- Implement production inventory allocation and reservation expiry with safe handling of late payments, plus order confirmations, fulfilment, customer support and refunds. Verify Paystack merchant onboarding and ZAR settlement. This code is deliberately test-only; replacing the key does **not** turn on live ordering.
+Follow [the live launch checklist](LIVE-STORE-LAUNCH.md) for Paystack merchant approval, environment settings, publishing, verification and fulfilment.

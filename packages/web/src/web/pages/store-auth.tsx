@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { useAdminSession } from "../queries/admin";
 import { supabase, useSession } from "../lib/supabase";
 
@@ -144,7 +144,29 @@ function EmailForm({ mode, onRecoveryDone }: { mode: EmailMode; onRecoveryDone?:
   );
 }
 
+function checkoutReturn(search: string) {
+  const target = new URLSearchParams(search).get("from");
+  if (target === "" || (target && /^\?(?:item=[1-9]\d{0,9}|order=[a-f0-9-]{36})$/i.test(target)))
+    return `/checkout${target}`;
+  return null;
+}
+
 export function CustomerAuth() {
+  const search = useSearch();
+  const requested = checkoutReturn(search);
+  const [checkoutLink, setCheckoutLink] = useState(requested);
+  useEffect(() => {
+    try {
+      if (requested)
+        window.sessionStorage.setItem("re-checkout-return", requested.slice("/checkout".length));
+      else {
+        const saved = window.sessionStorage.getItem("re-checkout-return");
+        if (saved !== null) setCheckoutLink(checkoutReturn(`from=${encodeURIComponent(saved)}`));
+      }
+    } catch {
+      /* Sign-in still works with storage disabled. */
+    }
+  }, [requested]);
   const session = useSession();
   const [mode, setMode] = useState<Exclude<EmailMode, "new-password">>("sign-in");
   const [recoveryUser, setRecoveryUser] = useState<string | null>(null);
@@ -178,6 +200,22 @@ export function CustomerAuth() {
     return (
       <>
         <p>{passwordChanged ? "Password updated. You’re signed in." : "You’re signed in."}</p>
+        <p>
+          <Link
+            href={checkoutLink ?? "/checkout"}
+            onClick={() => {
+              try {
+                window.sessionStorage.removeItem("re-checkout-return");
+              } catch {
+                /* optional storage */
+              }
+            }}
+          >
+            {checkoutLink && checkoutLink !== "/checkout"
+              ? "Return to checkout"
+              : "View your orders"}
+          </Link>
+        </p>
         <button className="bp-primary" onClick={() => void supabase?.auth.signOut()}>
           Sign out
         </button>

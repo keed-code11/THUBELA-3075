@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { checkoutConfig } from "../queries/orders";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
@@ -13,7 +15,7 @@ import { useCatalogue } from "../queries/catalogue";
 import { savePreview, usePreview } from "../lib/preview";
 import "./business-preview.css";
 import { useSaveProduct } from "../queries/admin";
-import { TestOrderList } from "./test-checkout";
+import { OrderList } from "./checkout";
 import { CustomerAuth } from "./store-auth";
 import { supabase } from "../lib/supabase";
 const money = (n: number) =>
@@ -32,6 +34,7 @@ export default function BusinessPreview() {
     setNotice(message);
   };
   const admin = path === "/admin";
+  const checkout = useQuery(checkoutConfig);
   const saveProduct = (form: HTMLFormElement) => {
     const data = new FormData(form);
     const sizes = String(data.get("sizes"))
@@ -65,7 +68,7 @@ export default function BusinessPreview() {
       {
         onSuccess: () =>
           log(
-            "Saved to Supabase. The confirmed price and stock are eligible for staging tests only.",
+            "Saved to Supabase. The price now shows in the storefront. Only confirmed items with stock can be purchased when checkout is open.",
           ),
         onError: (error) => log(error.message || "Could not save this product."),
       },
@@ -95,12 +98,10 @@ export default function BusinessPreview() {
       <div className="bp-warning">
         <LockKeyhole size={20} />
         <div>
-          <strong>
-            {admin ? "Staging admin — no live sales." : "Online ordering isn’t open yet."}
-          </strong>
+          <strong>{admin ? "Store admin" : "Customer account"}</strong>
           <p>
             {admin
-              ? "Catalogue edits and test orders are stored in Supabase. No live orders or payments are enabled."
+              ? "Manage prices, stock and customer orders. Fulfil verified live orders only."
               : "You can browse the full collection without signing in."}
           </p>
         </div>
@@ -128,13 +129,13 @@ export default function BusinessPreview() {
             <div className="bp-owner">
               keedcode@gmail.com
               <br />
-              <small>Staging store admin</small>
+              <small>Store admin</small>
               <br />
               <button onClick={() => void supabase?.auth.signOut()}>Sign out</button>
             </div>
           </aside>
           <section className="bp-content">
-            <span className="bp-label">RE ENTERTAINMENT / ADMIN PREVIEW</span>
+            <span className="bp-label">RE ENTERTAINMENT / STORE ADMIN</span>
             <h1>{tab}</h1>
             <p className="bp-muted">Built for the details behind the brand.</p>
             {tab === "Overview" && (
@@ -142,9 +143,20 @@ export default function BusinessPreview() {
                 <div className="bp-metrics">
                   {[
                     ["Catalogue pieces", products.length],
-                    ["Live orders", 0],
+                    [
+                      "Checkout",
+                      checkout.isError
+                        ? "Unknown"
+                        : checkout.isPending
+                          ? "Checking…"
+                          : checkout.data?.mode === "live"
+                            ? "Live"
+                            : checkout.data?.mode === "test"
+                              ? "Test mode"
+                              : "Off",
+                    ],
                     ["Local test submissions", state.feedback.length],
-                    ["Launch status", "Blocked"],
+                    ["Live sales", checkout.data?.liveCheckout ? "Open" : "Closed"],
                   ].map(([a, b]) => (
                     <div key={a}>
                       <span>{a}</span>
@@ -153,20 +165,16 @@ export default function BusinessPreview() {
                   ))}
                 </div>
                 <div className="bp-panel">
-                  <h2>Before your first real sale</h2>
-                  {[
-                    "Verify Google sign-in on the published staging site",
-                    "Complete an end-to-end Paystack test, then verify merchant onboarding",
-                    "Confirm prices and actual per-size stock",
-                    "Approve shipping, business details and policies",
-                    "Verify email domain and complete launch tests",
-                  ].map((s, i) => (
-                    <p className="bp-check" key={s}>
-                      <span>0{i + 1}</span>
-                      {s}
-                      <small>Pending</small>
-                    </p>
-                  ))}
+                  <h2>
+                    {checkout.data?.liveCheckout
+                      ? "Live checkout is enabled"
+                      : "Before your first real sale"}
+                  </h2>
+                  <p>
+                    {checkout.data?.liveCheckout
+                      ? "Use the Orders tab for paid orders and delivery details."
+                      : "Set the live Paystack key and public seller details, confirm stock and publish. Configure the live Paystack webhook before opening to customers."}
+                  </p>
                 </div>
               </>
             )}
@@ -289,7 +297,7 @@ export default function BusinessPreview() {
                 )}
               </>
             )}
-            {tab === "Orders" && <TestOrderList />}
+            {tab === "Orders" && <OrderList />}
             {tab === "Reviews & feedback" && (
               <div className="bp-panel">
                 <h2>Local preview submissions</h2>
@@ -325,19 +333,20 @@ export default function BusinessPreview() {
             )}
             {tab === "Business settings" && (
               <div className="bp-panel">
-                <span className="bp-tag">Owner terms · live checkout off</span>
+                <span className="bp-tag">Owner terms</span>
                 <h2>South Africa delivery</h2>
                 <p>
                   Owner delivery only, nationwide. R50 in approved Cape Town postcodes; R100
-                  elsewhere. Weekdays, 12:00–16:00.
+                  elsewhere. Monday–Thursday, 12:00–16:00. Allow up to 48 hours during delivery
+                  days.
                 </p>
                 <p>
                   Not VAT registered. Support and returns:{" "}
                   <a href="mailto:reeentertainment@gmail.com">reeentertainment@gmail.com</a>.
                 </p>
                 <p>
-                  Confirm the Cape Town postcode list, delivery lead time and seller details before
-                  opening orders. The final returns policy must preserve statutory rights.
+                  Western Cape postcodes 7455 and 7750 qualify for the R50 rate. Statutory returns
+                  rights apply.
                 </p>
                 <h2 className="bp-spaced">Administrator access</h2>
                 <p>
